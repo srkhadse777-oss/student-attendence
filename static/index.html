@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AttendLock — Student Attendance System (NoSQL)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- LOGIN VIEW -->
+  <section id="login-view" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <rect x="9" y="10" width="6" height="5" rx="1"></rect>
+            <path d="M10 10V8a2 2 0 0 1 4 0v2"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>AttendLock</h1>
+          <p class="auth-subtitle">Student Attendance &amp; NoSQL Control Center</p>
+        </div>
+      </div>
+
+      <div id="login-alert" class="alert alert-danger hidden" role="alert"></div>
+
+      <form id="login-form" novalidate autocomplete="off">
+        <div class="form-group">
+          <label for="login-username">Username</label>
+          <input id="login-username" name="username" type="text" placeholder="Enter username" required autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <div class="password-wrap">
+            <input id="login-password" name="password" type="password" placeholder="Enter password" required autocomplete="current-password" />
+            <button type="button" id="toggle-login-pw" class="btn-icon-inline" aria-label="Toggle password visibility">Show</button>
+          </div>
+        </div>
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block">Sign In Securely</button>
+      </form>
+
+      <div class="security-pills">
+        <span class="pill pill-muted">scrypt Auth</span>
+        <span class="pill pill-muted">Brute-Force Lock</span>
+        <span class="pill pill-muted">Auto-Idle Lock</span>
+        <span id="login-backend-pill" class="pill pill-info">NoSQL Active</span>
+      </div>
+
+      <div class="demo-box">
+        <p class="demo-title">Demo accounts (click to fill):</p>
+        <div class="demo-buttons">
+          <button type="button" class="demo-chip" data-user="admin" data-pass="Admin@12345!">
+            <strong>admin</strong> <span>Full + NoSQL</span>
+          </button>
+          <button type="button" class="demo-chip" data-user="teacher" data-pass="Teach@12345!">
+            <strong>teacher</strong> <span>Attendance</span>
+          </button>
+          <button type="button" class="demo-chip" data-user="viewer" data-pass="View@12345!">
+            <strong>viewer</strong> <span>Read-only</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AUTHENTICATED APP SHELL -->
+  <div id="app-view" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark brand-mark-sm" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <rect x="9" y="10" width="6" height="5" rx="1"></rect>
+            <path d="M10 10V8a2 2 0 0 1 4 0v2"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="sidebar-title">AttendLock</div>
+          <div id="sidebar-db-label" class="sidebar-sub">NoSQL Store</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Main navigation">
+        <button type="button" class="nav-item active" data-view="dashboard">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-view="attendance">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Take Attendance</span>
+        </button>
+        <button type="button" class="nav-item" data-view="students">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Students</span>
+        </button>
+        <button type="button" class="nav-item" data-view="courses">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Courses</span>
+        </button>
+        <button type="button" class="nav-item" data-view="reports">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Records &amp; Reports</span>
+        </button>
+        <div class="nav-section admin-only hidden">Administration</div>
+        <button type="button" class="nav-item admin-only hidden" data-view="nosql">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>NoSQL Explorer</span>
+        </button>
+        <button type="button" class="nav-item admin-only hidden" data-view="security">
+          <span class="nav-dot" aria-hidden="true"></span>
+          <span>Security &amp; Users</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div id="user-avatar" class="avatar">A</div>
+          <div class="user-meta">
+            <div id="user-fullname" class="user-name">User</div>
+            <div id="user-role-badge" class="role-badge">role</div>
+          </div>
+        </div>
+        <div class="sidebar-actions">
+          <button type="button" id="btn-change-pw" class="btn btn-dark-ghost btn-sm btn-block">Change Password</button>
+          <div class="sidebar-action-row">
+            <button type="button" id="btn-lock-sidebar" class="btn btn-warning-soft btn-sm">Lock</button>
+            <button type="button" id="btn-logout-sidebar" class="btn btn-danger-soft btn-sm">Logout</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="mobile-menu-btn" class="btn btn-ghost btn-sm mobile-only" aria-label="Toggle menu">Menu</button>
+          <div>
+            <h2 id="page-title" class="page-title">Dashboard</h2>
+            <p id="page-subtitle" class="page-subtitle">Real-time attendance overview</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="idle-timer-pill" class="timer-pill" title="Session automatically locks after inactivity">Auto-lock: 05:00</span>
+          <button type="button" id="btn-lock-top" class="btn btn-outline btn-sm">Lock Now</button>
+          <button type="button" id="btn-logout-top" class="btn btn-danger-outline btn-sm">Logout</button>
+        </div>
+      </header>
+
+      <div id="demo-banner" class="banner-warn hidden">
+        <span>Security tip: Default demo accounts are active. Change passwords via <strong>Change Password</strong> before deploying to production.</span>
+        <button type="button" id="dismiss-demo-banner" class="btn btn-ghost btn-xs">Dismiss</button>
+      </div>
+
+      <div id="view-container" class="content-area"></div>
+    </main>
+  </div>
+
+  <!-- SESSION LOCK OVERLAY -->
+  <div id="lock-overlay" class="lock-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="lock-title">
+    <div class="lock-card">
+      <div class="lock-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+        </svg>
+      </div>
+      <h2 id="lock-title">Session Locked</h2>
+      <p id="lock-reason" class="lock-reason">Re-enter your password to unlock this session.</p>
+      <div class="lock-user-pill">
+        <span id="lock-user-name">User</span>
+        <span id="lock-user-role" class="pill pill-muted">role</span>
+      </div>
+      <div id="lock-alert" class="alert alert-danger hidden" role="alert"></div>
+      <form id="unlock-form" novalidate autocomplete="off">
+        <div class="form-group">
+          <label for="unlock-password">Password</label>
+          <div class="password-wrap">
+            <input id="unlock-password" type="password" placeholder="Enter your password" required autocomplete="current-password" />
+            <button type="button" id="toggle-unlock-pw" class="btn-icon-inline" aria-label="Toggle password visibility">Show</button>
+          </div>
+        </div>
+        <button type="submit" id="unlock-submit" class="btn btn-primary btn-block">Unlock Session</button>
+      </form>
+      <button type="button" id="lock-signout-btn" class="btn btn-ghost btn-block btn-sm mt-12">Sign Out Instead</button>
+    </div>
+  </div>
+
+  <!-- REUSABLE MODAL -->
+  <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div id="modal-dialog" class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-title">Modal</h3>
+        <button type="button" id="modal-close" class="btn btn-ghost btn-xs" aria-label="Close modal">Close</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- TOAST STACK -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

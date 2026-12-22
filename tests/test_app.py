@@ -471,6 +471,75 @@ class AttendanceAPISecurityTests(unittest.TestCase):
         )
         self.assertEqual(st_w, 400)
 
+    def test_vercel_serverless_handler_standalone(self) -> None:
+        """Verify api/index.py works without a custom ThreadingHTTPServer wrapper."""
+        import http.server
+        import os
+
+        os.environ["DATA_DIR"] = self.tmpdir.name
+        os.environ["DB_FILE_NAME"] = "vercel_test.json"
+        import importlib
+        import app.bootstrap as bootstrap_mod
+        import api.index as vercel_mod
+
+        bootstrap_mod._cached_bundle = None
+        vercel_mod.handler._default_config = None
+        vercel_mod.handler._default_service = None
+        importlib.reload(vercel_mod)
+        # Plain HTTPServer has NO .service or .config attributes, matching Vercel's shim
+        plain_server = http.server.HTTPServer(("127.0.0.1", 0), vercel_mod.handler)
+        v_port = plain_server.server_address[1]
+        v_thread = threading.Thread(target=plain_server.serve_forever, daemon=True)
+        v_thread.start()
+        try:
+            c = TestClient("127.0.0.1", v_port)
+            st, hdrs, data = c.json_req("GET", "/api/health")
+            self.assertEqual(st, 200)
+            self.assertEqual(data["status"], "ok")
+            self.assertIn("nosniff", hdrs.get("x-content-type-options", ""))
+
+            # Rewrite fallback paths (/api and /api/index) return health OK
+            st_idx, _, data_idx = c.json_req("GET", "/api/index")
+            self.assertEqual(st_idx, 200)
+            self.assertEqual(data_idx["status"], "ok")
+
+            # HTTPS proxy headers set Secure cookie & honor X-Forwarded-Host
+            st_l, hdrs_l, login_data = c.json_req(
+                "POST",
+                "/api/auth/login",
+                {"username": "admin", "password": "Admin@12345!"},
+                headers={
+                    "X-Forwarded-Proto": "https",
+                    "X-Forwarded-Host": "attendlock.vercel.app",
+                    "Origin": "https://attendlock.vercel.app",
+                    "X-Forwarded-For": "203.0.113.10, 10.0.0.1",
+                },
+            )
+            self.assertEqual(st_l, 200, f"Vercel login failed: {login_data}")
+            self.assertIn("Secure", hdrs_l.get("set-cookie", ""))
+            c.csrf_token = login_data["csrf_token"]
+
+            # Cross-origin rejected even behind proxy
+            st_x, _, _ = c.json_req(
+                "POST",
+                "/api/auth/lock",
+                {"reason": "manual"},
+                headers={
+                    "X-Forwarded-Host": "attendlock.vercel.app",
+                    "Origin": "https://evil.example",
+                },
+            )
+            self.assertEqual(st_x, 403)
+        finally:
+            plain_server.shutdown()
+            plain_server.server_close()
+            v_thread.join(timeout=2)
+            os.environ.pop("DATA_DIR", None)
+            os.environ.pop("DB_FILE_NAME", None)
+            bootstrap_mod._cached_bundle = None
+            vercel_mod.handler._default_config = None
+            vercel_mod.handler._default_service = None
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

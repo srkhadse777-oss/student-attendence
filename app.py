@@ -1,28 +1,17 @@
-"""Entry point for the Student Attendance Management System (NoSQL + Auth Locks)."""
+"""Entry point for running AttendLock locally (python app.py)."""
 
 from __future__ import annotations
 
 import signal
 import sys
 
-from app.config import Config
-from app.nosql_db import create_database, ensure_indexes
-from app.seed import seed_initial_data
+from app.bootstrap import build_app
 from app.server import AttendanceHTTPServer
-from app.services import AttendanceAppService
 
 
 def main() -> int:
-    config = Config()
-    db = create_database(
-        backend=config.db_backend,
-        file_path=config.db_path,
-        mongo_uri=config.mongo_uri,
-        mongo_db_name=config.mongo_db_name,
-    )
-    ensure_indexes(db)
-    seed_initial_data(db, include_sample_academics=True)
-    service = AttendanceAppService(db, config)
+    config, service = build_app()
+    db = service.db
     server = AttendanceHTTPServer((config.host, config.port), service, config)
 
     url = f"http://{config.host}:{config.port}"

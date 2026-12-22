@@ -2038,8 +2038,10 @@
     try {
       const health = await api("/api/health");
       if (health.backend) {
-        state.backend = health.backend;
-        $("login-backend-pill").textContent = health.backend;
+        state.backend = health.ephemeral_storage
+          ? `${health.backend} · Serverless /tmp`
+          : health.backend;
+        $("login-backend-pill").textContent = state.backend;
       }
     } catch {
       // Keep default label

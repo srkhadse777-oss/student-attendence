@@ -35,22 +35,47 @@ class AttendanceHTTPServer(http.server.ThreadingHTTPServer):
 
 
 class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
-    server: AttendanceHTTPServer
     protocol_version = "HTTP/1.1"
+    _default_service: AttendanceAppService | None = None
+    _default_config: Config | None = None
+
+    @property
+    def app_service(self) -> AttendanceAppService:
+        srv = getattr(self, "server", None)
+        if srv is not None and hasattr(srv, "service"):
+            return srv.service
+        if self._default_service is not None:
+            return self._default_service
+        raise RuntimeError("AttendanceAppService is not initialized.")
+
+    @property
+    def app_config(self) -> Config:
+        srv = getattr(self, "server", None)
+        if srv is not None and hasattr(srv, "config"):
+            return srv.config
+        if self._default_config is not None:
+            return self._default_config
+        raise RuntimeError("Config is not initialized.")
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         # Concise server log (never logs bodies, cookies, or credentials)
-        print(f"[HTTP] {self.address_string()} - {format % args}")
+        print(f"[HTTP] {self._client_ip()} - {format % args}")
 
     # ------------------------------------------------------------ Helpers
     def _client_ip(self) -> str:
-        return self.client_address[0] if self.client_address else "unknown"
+        forwarded = self.headers.get("X-Vercel-Forwarded-For") or self.headers.get("X-Forwarded-For")
+        if forwarded:
+            first = forwarded.split(",", 1)[0].strip()
+            if first:
+                return first
+        addr = getattr(self, "client_address", None)
+        return addr[0] if addr else "unknown"
 
     def _is_secure_request(self) -> bool:
-        if self.server.config.force_secure_cookie:
+        if self.app_config.force_secure_cookie:
             return True
         proto = self.headers.get("X-Forwarded-Proto", "")
-        return proto.lower() == "https"
+        return proto.split(",", 1)[0].strip().lower() == "https"
 
     def _apply_security_headers(self, *, is_api: bool = False) -> None:
         self.send_header(
@@ -108,12 +133,12 @@ class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _build_session_cookie(self, token: str, *, clear: bool = False) -> str:
-        name = self.server.config.session_cookie_name
+        name = self.app_config.session_cookie_name
         parts = [f"{name}={'deleted' if clear else token}", "Path=/", "HttpOnly", "SameSite=Strict"]
         if clear:
             parts.append("Max-Age=0")
         else:
-            parts.append(f"Max-Age={self.server.config.max_session_seconds}")
+            parts.append(f"Max-Age={self.app_config.max_session_seconds}")
         if self._is_secure_request():
             parts.append("Secure")
         return "; ".join(parts)
@@ -127,7 +152,7 @@ class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
             jar.load(cookie_header)
         except http.cookies.CookieError:
             return None
-        morsel = jar.get(self.server.config.session_cookie_name)
+        morsel = jar.get(self.app_config.session_cookie_name)
         return morsel.value if morsel and morsel.value else None
 
     def _read_json_body(self) -> dict[str, Any]:
@@ -138,7 +163,7 @@ class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
             length = int(raw_len)
         except ValueError as exc:
             raise AppError(400, "Invalid Content-Length header.", code="BAD_REQUEST") from exc
-        if length < 0 or length > self.server.config.max_request_body_bytes:
+        if length < 0 or length > self.app_config.max_request_body_bytes:
             raise AppError(413, "Request payload is too large.", code="PAYLOAD_TOO_LARGE")
         if length == 0:
             return {}
@@ -157,7 +182,8 @@ class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
         if not origin:
             return
         parsed = urllib.parse.urlparse(origin)
-        host = self.headers.get("Host", "")
+        raw_host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
+        host = raw_host.split(",", 1)[0].strip()
         if parsed.netloc and host and parsed.netloc.lower() != host.lower():
             raise AppError(403, "Cross-origin request rejected.", code="CSRF_ORIGIN_MISMATCH")
 
@@ -169,7 +195,7 @@ class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
         require_csrf: bool = False,
         touch_activity: bool = True,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        session, user = self.server.service.authenticate_session(
+        session, user = self.app_service.authenticate_session(
             self._get_session_token(),
             allow_locked=allow_locked,
             touch_activity=touch_activity,
@@ -189,7 +215,7 @@ class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------- Static
     def _serve_static(self, raw_path: str) -> None:
-        static_dir = self.server.config.static_dir.resolve()
+        static_dir = self.app_config.static_dir.resolve()
         rel = raw_path.lstrip("/")
         if not rel or rel == "/":
             rel = "index.html"
@@ -238,14 +264,15 @@ class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
     def _dispatch(self, method: str) -> None:
         self._body_read = False
         parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
+        raw_path = parsed.path or "/"
+        path = raw_path.rstrip("/") if raw_path != "/" else "/"
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
 
-        if not path.startswith("/api/"):
+        if path != "/api" and not path.startswith("/api/"):
             if method != "GET":
                 self._send_json(405, {"error": "Method not allowed."})
                 return
-            self._serve_static(path)
+            self._serve_static(raw_path)
             return
 
         try:
@@ -261,17 +288,19 @@ class AttendanceRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(500, {"error": "Internal server error.", "code": "SERVER_ERROR"})
 
     def _route_api(self, method: str, path: str, qs: dict[str, str]) -> None:
-        svc = self.server.service
+        svc = self.app_service
+        cfg = self.app_config
         ip = self._client_ip()
         ua = self.headers.get("User-Agent", "")
 
         # --- Health ---
-        if method == "GET" and path == "/api/health":
+        if method == "GET" and path in ("/api", "/api/index", "/api/index.py", "/api/health"):
             self._send_json(
                 200,
                 {
                     "status": "ok",
                     "backend": svc.db.backend_name,
+                    "ephemeral_storage": cfg.ephemeral_storage,
                 },
             )
             return

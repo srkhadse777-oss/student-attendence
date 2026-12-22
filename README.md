@@ -64,7 +64,23 @@ Open **http://127.0.0.1:8080** in your browser.
 
 ---
 
-## Switching to Live MongoDB (Optional)
+## Deploying to Vercel
+
+AttendLock is pre-configured for **Vercel** via `vercel.json`, `api/index.py`, and `public/`:
+
+1. Import this repository in Vercel (**Framework Preset**: `Other`, **Root Directory**: `./`).
+2. Click **Deploy** — Vercel serves `public/` from its Edge CDN and routes `/api/*` to the Python serverless handler `api/index.py`.
+3. **Important for Persistent Storage on Vercel:**
+   - Without extra configuration, the embedded JSON NoSQL engine writes to `/tmp/attendlock_data/attendance_nosql.json` (writable, but **ephemeral** across serverless cold starts).
+   - For **persistent** production storage, create a free MongoDB Atlas cluster and add these Vercel Environment Variables (`pymongo` is already listed in `requirements.txt`):
+     - `DB_BACKEND=mongodb`
+     - `MONGO_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority`
+     - `MONGO_DB=student_attendance`
+     - `FORCE_SECURE_COOKIE=true`
+
+---
+
+## Switching to Live MongoDB Locally (Optional)
 
 1. Start a local MongoDB instance (or prepare a MongoDB Atlas URI) and install `pymongo`:
    ```powershell
